@@ -12,6 +12,9 @@ A feature release: one-shot reads (`pool.fetch`), `require_auth`, the server's e
 `readonly` on autocommit connections and for a pool handing an open transaction to the next caller. The project has no users yet,
 so API changes in this release come without compatibility shims.
 
+Uploaded to PyPI 2026-12-12 15:15 UTC (the wheel is byte-identical to the CI build; PEP 740 and GitHub build provenance both
+verify). Consumers that quarantine new releases for seven days can adopt it from 2026-12-19.
+
 ### Added
 
 - One-shot reads on the asyncio driver: `Pool.fetch(sql, params=None)` (all rows), `fetchrow` (first row or `None`) and `fetchval`
