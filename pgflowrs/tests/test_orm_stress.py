@@ -576,6 +576,12 @@ class Lane:
         self.mem = Mem()
         self.used = 1
         self.pending = None  # (before, after or None) while a write may be in flight
+        self.trail = []  # what ran on this lane, with the cancellation aimed at it
+
+    def history(self):
+        """The last operations of this lane, for a failure message: a flaky failure in CI
+        is only explainable when it says what ran before it."""
+        return " | ".join(self.trail[-14:])
 
     def new_id(self):
         key = self.base + self.used
@@ -1157,7 +1163,8 @@ async def run_op(env, lane, op, runner):
     result = await op.call(runner)
     got, want = op.verify(result)
     assert got == want, (
-        f"{env.ctx} lane {lane.base} {op.label}: got {got!r}, want {want!r}"
+        f"{env.ctx} lane {lane.base} {op.label}: got {got!r}, want {want!r}\n"
+        f"lane history: {lane.history()}"
     )
     if op.after is not lane.mem:
         lane.mem = op.after
@@ -1186,7 +1193,8 @@ async def run_tx(env, slot, lane, rnd):
             result = await op.call(tx)
             got, want = op.verify(result)
             assert got == want, (
-                f"{env.ctx} lane {lane.base} tx {op.label}: got {got!r}, want {want!r}"
+                f"{env.ctx} lane {lane.base} tx {op.label}: got {got!r}, want {want!r}\n"
+                f"lane history: {lane.history()}"
             )
             mem = op.after
             opened = opened or op.label.split()[0] not in READ_OPS
@@ -1281,13 +1289,18 @@ async def slot_main(env, slot, ops, chaos):
         mode = chaos.pick(rnd)
         if lane.mem.owner and rnd.random() < 0.18:
             work = run_tx(env, slot, lane, rnd)
+            what = "tx"
         else:
             op = Gen(slot, lane, lane.mem, rnd, False, env).draw()
             work = run_op(env, lane, op, env.orm)
+            what = op.label
+        lane.trail.append(f"{what} cancel={mode}")
         try:
-            await guarded(work, mode)
+            done, _ = await guarded(work, mode)
+            lane.trail[-1] += " -> done" if done else " -> cut"
         except Rollback:
             lane.pending = None
+            lane.trail[-1] += " -> rolled back"
         if rnd.random() < 0.3:
             await asyncio.sleep(0)
 
@@ -1335,7 +1348,8 @@ def check_state(env, slots):
                 before, after = lane.pending
                 seen = load_mem(env.raw, lane.base, lane.base + LANE - 1)
                 assert seen == before or (after is not None and seen == after), (
-                    f"{env.ctx} lane {lane.base}: a cancelled write left a partial state: "
+                    f"{env.ctx} lane {lane.base}: a cancelled write left a partial state "
+                    f"(lane history: {lane.history()}): "
                     f"{seen.count()} rows, before {before.count()}, "
                     f"after {None if after is None else after.count()}"
                 )
