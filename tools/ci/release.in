@@ -1,0 +1,3 @@
+auditwheel==6.8.2
+patchelf
+twine

@@ -1,0 +1,242 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # One place for the compiler version. `stable` floats: v0.7.0 was built with 1.100.1, a
+  # compiler released hours earlier. Bump this deliberately (see RELEASING.md).
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  rust:
+    name: engine (cargo test + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15 (no version tags; the compiler is the input below)
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            engine
+            engine/pyext
+      - name: LICENSE copy and THIRD-PARTY-NOTICES.txt match the locked dependencies
+        run: |
+          cmp LICENSE pgflowrs/LICENSE
+          python3 tools/gen_notices.py --check
+      - name: cargo test
+        working-directory: engine
+        run: cargo test --release --locked
+      - name: build release artifacts
+        working-directory: engine
+        run: cargo build --release --locked
+      - name: upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-linux
+          path: |
+            engine/target/release/sqlahydrate
+            engine/target/release/libsqlahydrate.so
+          if-no-files-found: error
+      - name: build the optional native record builder (abi3)
+        working-directory: engine/pyext
+        run: cargo build --release --locked
+      - name: upload the native record builder
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-ext
+          path: engine/pyext/target/release/libpgflowrs_native.so
+          if-no-files-found: error
+
+  python:
+    name: driver (pytest, pure Python decoders)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: rust
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pgflowrs
+          POSTGRES_PASSWORD: pgflowrs
+          POSTGRES_DB: pgflowrs
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pgflowrs"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PGFLOWRS_TEST_DSN: postgresql://pgflowrs:pgflowrs@localhost:5432/pgflowrs
+      PGFLOWRS_LIB: ${{ github.workspace }}/engine/target/release/libsqlahydrate.so
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: install uv (version and hashes pinned in tools/ci/uv.txt)
+        run: >-
+          python -m pip install --only-binary=:all: --require-hashes --no-deps
+          -r tools/ci/uv.txt
+      - name: install package + test deps
+        working-directory: pgflowrs
+        run: uv sync --locked --group test
+      - name: download engine
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-linux
+          path: engine/target/release/
+          digest-mismatch: error
+      # (the native record builder is exercised by the `python-native` job, in parallel)
+      - name: "pytest (default: pure Python decoders)"
+        working-directory: pgflowrs
+        run: uv run --locked pytest -q tests --ignore-glob='tests/test_tls*.py'
+      - name: conformance (Rust port vs oracle, byte-for-byte)
+        working-directory: engine
+        run: |
+          chmod +x target/release/sqlahydrate
+          python3 check.py /dev/null . /tmp/check.json
+
+  python-native:
+    # The opt-in native record builder re-runs the whole suite. It was the second half of the `python`
+    # job (about 8 more minutes in series); as its own job it runs in parallel with the pure pass, so
+    # the CI wall time is one pass, not two. The TLS files run in `python-tls` (same fixtures, three
+    # interpreters), so neither full pass repeats them.
+    name: driver (pytest, native record builder)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: rust
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pgflowrs
+          POSTGRES_PASSWORD: pgflowrs
+          POSTGRES_DB: pgflowrs
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pgflowrs"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PGFLOWRS_TEST_DSN: postgresql://pgflowrs:pgflowrs@localhost:5432/pgflowrs
+      PGFLOWRS_LIB: ${{ github.workspace }}/engine/target/release/libsqlahydrate.so
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: install uv (version and hashes pinned in tools/ci/uv.txt)
+        run: >-
+          python -m pip install --only-binary=:all: --require-hashes --no-deps
+          -r tools/ci/uv.txt
+      - name: install package + test deps, with the fast extra (meteorjson)
+        working-directory: pgflowrs
+        run: uv sync --locked --group test --extra fast
+      - name: download engine
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-linux
+          path: engine/target/release/
+          digest-mismatch: error
+      - name: download the native record builder
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-ext
+          path: native-ext/
+          digest-mismatch: error
+      # Every opt-in at once: the native record builder and the fast extra (meteorjson, which pgflowrs
+      # then uses for JSON). The default pass above runs with neither, as a plain `pip install` gets it.
+      - name: "pytest (opt-in: native record builder and meteorjson, experimental)"
+        working-directory: pgflowrs
+        env:
+          PGFLOWRS_NATIVE: ${{ github.workspace }}/native-ext/libpgflowrs_native.so
+        run: uv run --locked pytest -q tests --ignore-glob='tests/test_tls*.py'
+
+  python-tls:
+    # The asyncio driver speaks TLS itself (pgflowrs/_tls.py, Python's ssl module), so the TLS
+    # tests run on the oldest and the newest supported interpreter too. The openssl proxy
+    # fixtures need StreamWriter.start_tls (3.11+): every test that uses the proxy skips on 3.10
+    # (stated in the test modules; most of the TLS tests, so 3.10 mainly checks the code paths
+    # that need no proxy), and runs on 3.12 and 3.14. PGFLOWRS_TLS_REQUIRE=1 turns a skip of a
+    # fixture that should be available (Docker, openssl) into a failure.
+    name: TLS (python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: rust
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12", "3.14"]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pgflowrs
+          POSTGRES_PASSWORD: pgflowrs
+          POSTGRES_DB: pgflowrs
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pgflowrs"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PGFLOWRS_TEST_DSN: postgresql://pgflowrs:pgflowrs@localhost:5432/pgflowrs
+      PGFLOWRS_LIB: ${{ github.workspace }}/engine/target/release/libsqlahydrate.so
+      PGFLOWRS_TLS_REQUIRE: "1"
+      # The interpreter is the one setup-python installed, never one uv fetched on its own.
+      UV_PYTHON: ${{ matrix.python }}
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: install uv (version and hashes pinned in tools/ci/uv.txt)
+        run: >-
+          python -m pip install --only-binary=:all: --require-hashes --no-deps
+          -r tools/ci/uv.txt
+      - name: install package + test deps
+        working-directory: pgflowrs
+        run: uv sync --locked --group test
+      - name: download engine
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-linux
+          path: engine/target/release/
+          digest-mismatch: error
+      - name: TLS tests
+        working-directory: pgflowrs
+        run: uv run --locked pytest -q -rs tests/test_tls*.py tests/test_pool_acquire_timeout.py

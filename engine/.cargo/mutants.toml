@@ -1,0 +1,10 @@
+# Connection layer only: the sans-IO core, the wire renderer and the `ffi_conn_*` half of lib.rs.
+examine_globs = ["src/sio.rs", "src/wire.rs", "src/lib.rs"]
+exclude_re = [
+  # scenario `Batch` engine and its FFI
+  "Batch", "ffi_batch", "ffi_outcome", "ffi_from_outcome", "ffi_error", "collect_files", "load_scenario",
+  "ensure_shared", "run_batched", "exec_raw_sql", "query_raw_sql", "execute_raw_script",
+  # column hydrators and text renderers (the Python suite and the conformance gate own these)
+  "numeric_to_text", "NumericText", "TextFallback", "hydro_scalar", "interval_binary_to_text", "IntervalText",
+  "ArrayRaw", "fmt_time", "fmt_timestamp", "fmt_timestamptz",
+]

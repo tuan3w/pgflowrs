@@ -1,0 +1,22 @@
+[package]
+name = "pgflowrs_native"
+version = "0.1.0"
+edition = "2021"
+description = "Optional native record builder for pgflowrs: the engine's JSON reply to record objects in one pass"
+
+[lib]
+name = "pgflowrs_native"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.29", features = ["abi3-py310", "extension-module"] }
+libc = "0.2"
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

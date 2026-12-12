@@ -1,0 +1,7 @@
+{
+  "outputs": [
+    "[{\"id\":\"cccccccc-cccc-cccc-cccc-cccccccccccc\",\"name\":\"Cam A\",\"last_error\":null},{\"id\":\"eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee\",\"name\":\"Cam C\",\"last_error\":null}]",
+    "[{\"id\":\"dddddddd-dddd-dddd-dddd-dddddddddddd\",\"name\":\"Cam B\",\"last_error\":\"timeout\"}]"
+  ],
+  "error": null
+}

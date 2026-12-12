@@ -1,0 +1,33 @@
+# Pre-commit hooks for pgflowrs.
+# Install once per clone:  pre-commit install
+# Run on everything:       pre-commit run --all-files
+#
+# The type checker (ty) and the linter (ruff) run on the Python package;
+# the Rust engine is checked by CI (cargo test/clippy), not here.
+#
+# ty must run from pgflowrs/ so it resolves sqlalchemy against the project
+# venv (the repo root has no venv with sqlalchemy installed).
+
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: ty
+        name: ty (type check)
+        language: system
+        entry: bash -c 'cd pgflowrs && ty check --python-version 3.12 src/pgflowrs'
+        pass_filenames: false
+        types: [python]
+
+      - id: python-compat
+        name: python 3.10 compat (import + smoke)
+        language: system
+        entry: bash -c 'cd pgflowrs && uv run --python 3.10 --with pytest --with "sqlalchemy<2.1" python -c "import pgflowrs, pgflowrs.dbapi, pgflowrs.asyncapi, pgflowrs.sqlalchemy_pgflowrs; print(\"3.10 + SA 2.0 import ok\")"'
+        pass_filenames: false
+        types: [python]

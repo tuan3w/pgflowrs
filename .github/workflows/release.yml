@@ -1,0 +1,329 @@
+name: Release
+
+# Tag `vX.Y.Z` on main -> verify -> build from source -> attest -> publish (OIDC) -> GitHub release.
+# Run manually (workflow_dispatch, a rehearsal) it runs verify, build and attest and uploads the
+# artifacts, and NEVER publishes: publish and github-release only run for a pushed tag.
+# Operator guide: RELEASING.md. Threat model and the manual GitHub/PyPI settings this depends on:
+# docs/SUPPLY-CHAIN.md. The `verify` job catches mistakes; it is not an authorization boundary
+# (whoever can push a tag can edit this file): the rulesets and the approval of the `pypi`
+# environment are.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      rehearsal:
+        description: "Rehearsal: build and attest, never publish (the only supported value)"
+        type: boolean
+        default: true
+
+permissions: {}
+
+# One group per ref, never cancelling: a junk tag cannot cancel a pending real release.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Deliberate, reviewed compiler version (the floating `stable` built v0.7.0 with a compiler
+  # released hours earlier). Keep in step with ci.yml.
+  RUST_TOOLCHAIN: "1.100.1"
+  # The glibc floor of the wheel. ubuntu-24.04 is pinned (v0.7.0 built on whatever `ubuntu-latest`
+  # was, 26.04); tools/check_dist.py fails the release if the wheel gets any other platform tag.
+  PLATFORM_TAG: "manylinux_2_34_x86_64"
+  CARGO_CYCLONEDX_VERSION: "0.5.10"
+  CARGO_CYCLONEDX_SHA256: "2e4ef64a53c0a38d4b7d805c593b5f47ecd29821e98d81e484d03abaa0edb95f"
+
+jobs:
+  verify:
+    name: verify the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # `gh run list` for the CI and Audit results
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: rehearsal must stay a rehearsal
+        if: github.event_name == 'workflow_dispatch' && !inputs.rehearsal
+        run: |
+          echo "::error::publishing from workflow_dispatch is not supported: push a tag (RELEASING.md)"
+          exit 1
+      - name: tag, version, main, signature, CI and Audit freshness
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAGGER_EMAILS: ${{ vars.RELEASE_TAGGER_EMAILS }}
+          ALLOW_UNSIGNED_TAG: ${{ vars.ALLOW_UNSIGNED_TAG }}
+          ALLOW_STALE_AUDIT: ${{ vars.ALLOW_STALE_AUDIT }}
+        run: tools/ci/verify_release.sh
+
+  build:
+    name: build wheel + sdist from source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: verify
+    permissions:
+      contents: read
+    outputs:
+      dist_sums: ${{ steps.sums.outputs.dist_sums }}
+      meta_sums: ${{ steps.sums.outputs.meta_sums }}
+      version: ${{ steps.sums.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15 (no version tags; the compiler is the input below)
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: install build tools (versions and hashes pinned in tools/ci, wheels only)
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes --no-deps -r tools/ci/uv.txt -r tools/ci/release.txt
+          patchelf --version
+          auditwheel --version
+      - name: the version the build will carry
+        id: version
+        run: |
+          version="$(python -c 'import tomllib; print(tomllib.load(open("pgflowrs/pyproject.toml", "rb"))["project"]["version"])')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: LICENSE copy and THIRD-PARTY-NOTICES.txt match the locked dependencies
+        run: |
+          set -euo pipefail
+          cmp LICENSE pgflowrs/LICENSE
+          (cd engine && cargo fetch --locked) && (cd engine/pyext && cargo fetch --locked)
+          python tools/gen_notices.py --output "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt"
+          cmp "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt" pgflowrs/THIRD-PARTY-NOTICES.txt \
+            || { echo "::error::pgflowrs/THIRD-PARTY-NOTICES.txt is stale: run python tools/gen_notices.py and commit it"; exit 1; }
+      - name: drop every binary that was committed to git
+        run: find pgflowrs/src -name '*.so' -print -delete
+      # The sdist is built first, from a tree with no binaries, so it is source only.
+      - name: build the sdist
+        working-directory: pgflowrs
+        run: uv build --sdist --out-dir dist
+      - name: build the engine (cdylib)
+        working-directory: engine
+        run: cargo build --release --locked
+      - name: build the optional native record builder (abi3)
+        working-directory: engine/pyext
+        run: cargo build --release --locked
+      - name: copy the fresh binaries into the package
+        run: |
+          install -m 755 engine/target/release/libsqlahydrate.so pgflowrs/src/pgflowrs/libsqlahydrate.so
+          install -m 755 engine/pyext/target/release/libpgflowrs_native.so pgflowrs/src/pgflowrs/pgflowrs_native.abi3.so
+      - name: build the wheel
+        working-directory: pgflowrs
+        run: uv build --wheel --out-dir dist
+      - name: tag the wheel manylinux (auditwheel)
+        working-directory: pgflowrs
+        run: |
+          auditwheel repair dist/pgflowrs-*-py3-none-any.whl -w dist/
+          rm dist/pgflowrs-*-py3-none-any.whl
+          auditwheel show dist/pgflowrs-*.whl | tee "$RUNNER_TEMP/auditwheel-show.txt"
+          ls -la dist/
+      - name: assert the dist contents
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python tools/check_dist.py pgflowrs/dist \
+            --version "$VERSION" \
+            --platform-tag "$PLATFORM_TAG" \
+            --package-dir pgflowrs/src/pgflowrs \
+            --engine-lib engine/target/release/libsqlahydrate.so \
+            --native-lib engine/pyext/target/release/libpgflowrs_native.so \
+            --license LICENSE \
+            --notices "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt" \
+            --auditwheel-report "$RUNNER_TEMP/auditwheel-show.txt"
+      - name: twine check
+        run: twine check --strict pgflowrs/dist/*
+      - name: install cargo-cyclonedx (pinned release, checksum verified)
+        run: |
+          set -euo pipefail
+          archive="cargo-cyclonedx-x86_64-unknown-linux-gnu.tar.xz"
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/cargo-cyclonedx-${CARGO_CYCLONEDX_VERSION}/$archive"
+          echo "${CARGO_CYCLONEDX_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" --strip-components=1 --wildcards '*/cargo-cyclonedx'
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: SBOMs (CycloneDX 1.5), SHA256SUMS, and the digests the later jobs re-check
+        id: sums
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir release-meta
+          cargo cyclonedx --manifest-path engine/Cargo.toml --format json --spec-version 1.5 --override-filename sqlahydrate
+          cargo cyclonedx --manifest-path engine/pyext/Cargo.toml --format json --spec-version 1.5 --override-filename pgflowrs_native
+          git diff --exit-code -- engine/Cargo.lock engine/pyext/Cargo.lock
+          mv engine/sqlahydrate.json release-meta/sqlahydrate.cdx.json
+          mv engine/pyext/pgflowrs_native.json release-meta/pgflowrs_native.cdx.json
+          (cd pgflowrs/dist && sha256sum -- *.whl *.tar.gz) > "$RUNNER_TEMP/dist.sums"
+          (cd release-meta && sha256sum -- *.cdx.json) > "$RUNNER_TEMP/sbom.sums"
+          cat "$RUNNER_TEMP/dist.sums" "$RUNNER_TEMP/sbom.sums" > release-meta/SHA256SUMS
+          (cd release-meta && sha256sum -- SHA256SUMS) >> "$RUNNER_TEMP/sbom.sums"
+          cat release-meta/SHA256SUMS
+          {
+            echo "version=$VERSION"
+            echo "dist_sums<<SUMS_EOF"
+            cat "$RUNNER_TEMP/dist.sums"
+            echo "SUMS_EOF"
+            echo "meta_sums<<SUMS_EOF"
+            cat "$RUNNER_TEMP/sbom.sums"
+            echo "SUMS_EOF"
+          } >> "$GITHUB_OUTPUT"
+      - name: upload dist
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: pgflowrs/dist/*
+          if-no-files-found: error
+      - name: upload release metadata
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-meta
+          path: release-meta/*
+          if-no-files-found: error
+
+  attest:
+    name: build provenance attestation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: build
+    permissions:
+      contents: read
+      id-token: write # Sigstore signing certificate for the attestation
+      attestations: write # store the provenance attestation on the repository
+    steps:
+      - name: download dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+          digest-mismatch: error
+      - name: download release metadata
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-meta
+          path: release-meta/
+          digest-mismatch: error
+      - name: the files are the files the build job produced
+        env:
+          DIST_SUMS: ${{ needs.build.outputs.dist_sums }}
+          META_SUMS: ${{ needs.build.outputs.meta_sums }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$DIST_SUMS" > "$RUNNER_TEMP/dist.sums"
+          printf '%s\n' "$META_SUMS" > "$RUNNER_TEMP/meta.sums"
+          (cd dist && sha256sum -c "$RUNNER_TEMP/dist.sums")
+          (cd release-meta && sha256sum -c "$RUNNER_TEMP/meta.sums")
+          [ "$(find dist -type f | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/dist.sums")" ]
+          [ "$(find release-meta -type f | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/meta.sums")" ]
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*
+            release-meta/*
+
+  publish:
+    name: publish to PyPI
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: [verify, build, attest]
+    environment: pypi
+    permissions:
+      contents: read # checkout, to re-run tools/check_dist.py
+      attestations: read # gh attestation verify
+      id-token: write # exchanged for a short-lived PyPI token; only this job and `attest` may mint OIDC tokens
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: download dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+          digest-mismatch: error
+      - name: the files are the files the build job produced
+        env:
+          DIST_SUMS: ${{ needs.build.outputs.dist_sums }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$DIST_SUMS" > "$RUNNER_TEMP/dist.sums"
+          (cd dist && sha256sum -c "$RUNNER_TEMP/dist.sums")
+          [ "$(find dist -type f | wc -l)" -eq 2 ]
+          python3 tools/check_dist.py dist --version "$VERSION" --platform-tag "$PLATFORM_TAG"
+      - name: the files carry a provenance attestation from this workflow, this tag and this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for file in dist/*; do
+            gh attestation verify "$file" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG" \
+              --source-digest "$SHA" \
+              --deny-self-hosted-runners
+          done
+      # The only publishing path is the OIDC trusted publisher registered on pypi.org (owner, repository,
+      # workflow `release.yml`, environment `pypi`; RELEASING.md, "One-time setup"), with PEP 740
+      # attestations. There is no API token: a stolen secret cannot publish, and an unregistered or
+      # mismatching publisher fails here before any upload.
+      - name: publish (OIDC trusted publisher, PEP 740 attestations)
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+          attestations: true
+
+  github-release:
+    name: GitHub release with checksums and SBOMs
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: [build, publish]
+    permissions:
+      contents: write # create the release for the tag; nothing else runs in this job
+    steps:
+      - name: download dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: assets/
+          digest-mismatch: error
+      - name: download release metadata
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-meta
+          path: assets/
+          digest-mismatch: error
+      - name: the files are the files the build job produced
+        env:
+          DIST_SUMS: ${{ needs.build.outputs.dist_sums }}
+          META_SUMS: ${{ needs.build.outputs.meta_sums }}
+        run: |
+          set -euo pipefail
+          printf '%s\n%s\n' "$DIST_SUMS" "$META_SUMS" > "$RUNNER_TEMP/all.sums"
+          (cd assets && sha256sum -c "$RUNNER_TEMP/all.sums")
+          [ "$(find assets -type f | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/all.sums")" ]
+      - name: create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" assets/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes

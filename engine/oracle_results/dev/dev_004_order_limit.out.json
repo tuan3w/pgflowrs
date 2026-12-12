@@ -1,0 +1,6 @@
+{
+  "outputs": [
+    "[{\"id\":\"eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee\",\"name\":\"Cam C\",\"status\":\"processing\"},{\"id\":\"dddddddd-dddd-dddd-dddd-dddddddddddd\",\"name\":\"Cam B\",\"status\":\"offline\"}]"
+  ],
+  "error": null
+}

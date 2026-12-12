@@ -1,0 +1,27 @@
+target/
+__pycache__/
+*.pyc
+*.so
+!pgflowrs/src/pgflowrs/libsqlahydrate.so
+external/
+.env
+# campaign working trees (lineages, gates, rescores) — not part of the engine repo
+base/
+baseline/
+batch-eager/
+batch-seed/
+conn-pool/
+shared-tables/
+port/
+campaign/
+campaign.json
+check.py
+metric.py
+compare.py
+compare.sh
+resource.lock
+task.md
+task_extra.md
+oracle/
+# app-specific benchmark and conformance data (not part of the public repo)
+api_bench/

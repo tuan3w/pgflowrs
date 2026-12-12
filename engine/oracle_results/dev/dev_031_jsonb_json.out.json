@@ -1,0 +1,6 @@
+{
+  "outputs": [
+    "[{\"id\":\"cccccccc-cccc-cccc-cccc-cccccccccccc\",\"plugins\":[{\"name\":\"motion\",\"enabled\":true},{\"name\":\"lpr\",\"enabled\":false}],\"attrs\":{\"zone\":\"entrance\",\"sensitivity\":0.8}},{\"id\":\"dddddddd-dddd-dddd-dddd-dddddddddddd\",\"plugins\":[],\"attrs\":null},{\"id\":\"eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee\",\"plugins\":[{\"name\":\"face\",\"threshold\":0.92}],\"attrs\":{\"zone\":\"floor-2\"}}]"
+  ],
+  "error": null
+}

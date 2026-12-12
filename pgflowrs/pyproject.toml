@@ -1,0 +1,80 @@
+[project]
+name = "pgflowrs"
+version = "0.9.0"
+description = "A fast PostgreSQL engine for Python: a PEP 249 DBAPI driver, a SQLAlchemy dialect, and a raw-SQL batch engine over one Rust cdylib"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.txt"]
+authors = [{ name = "Nguyen Duc Tuan", email = "tuannd.dev@gmail.com" }]
+keywords = ["postgres", "postgresql", "database", "engine", "rust"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Database :: Front-Ends",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = []
+
+[project.optional-dependencies]
+# pgflowrs uses meteorjson (Trail of Bits' patched fork of orjson, a temporary project maintained until
+# 2027-05-31) when it is installed; upstream orjson up to 3.13.0 has unfixed advisories and is never used.
+# See SECURITY.md.
+fast = ["meteorjson>=3.13.0,<4"]
+
+[dependency-groups]
+test = [
+    "asyncpg",
+    "greenlet>=3.5.6",
+    "hypothesis",
+    "psycopg2-binary",
+    "pytest",
+    "sqlalchemy",
+    "uvloop",
+]
+
+[project.entry-points."sqlalchemy.dialects"]
+"postgresql.pgflowrs" = "pgflowrs.sqlalchemy_pgflowrs:dialect"
+"postgresql.pgflowrs_async" = "pgflowrs.sqlalchemy_pgflowrs:dialect_async"
+
+[project.urls]
+Homepage = "https://github.com/tuan3w/pgflowrs"
+Repository = "https://github.com/tuan3w/pgflowrs"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.10"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = "src"
+module-name = "pgflowrs"
+# No source-exclude for the .so files on purpose: that key also strips them from the wheel.
+# The release job builds the sdist before any binary exists (tools/check_dist.py enforces it).
+
+[tool.uv]
+# The engine crate lives one level up; build it before packaging.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "../engine/Cargo.toml" },
+    { file = "../engine/src/lib.rs" },
+    { file = "../engine/src/sql.rs" },
+]
+
+[tool.ruff.lint]
+# PYI034 wants `Self` on __enter__/__aenter__ returns, but typing.Self is
+# 3.11+ and the package supports 3.10 (requires-python = ">=3.10"). The
+# explicit class-name return is the 3.10-compatible spelling.
+ignore = ["PYI034"]
+
+[tool.ruff]
+target-version = "py310"
+
+# Mutation testing with muta (https://github.com/tuan3w/muta); see tests/README.md for
+# the exact commands. HYPOTHESIS_PROFILE=mutation and PGFLOWRS_TEST_ISOLATE=1 are
+# set by the command line, not here: muta passes its environment to the workers.
+[tool.muta]
+tests = ["tests"]
+timeout = 120
+jobs = 2

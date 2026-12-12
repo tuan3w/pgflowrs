@@ -1,0 +1,590 @@
+{
+  "scenario_id": "dev_024_eager_self_fk",
+  "schema": {
+    "tables": [
+      {
+        "name": "dev_sites",
+        "columns": [
+          {
+            "name": "id",
+            "type": "uuid",
+            "pk": true
+          },
+          {
+            "name": "name",
+            "type": "varchar",
+            "length": 128,
+            "nullable": false
+          },
+          {
+            "name": "slug",
+            "type": "varchar",
+            "length": 64,
+            "unique": true,
+            "nullable": false
+          },
+          {
+            "name": "description",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "status",
+            "type": "varchar",
+            "length": 16,
+            "nullable": false
+          },
+          {
+            "name": "settings",
+            "type": "json",
+            "nullable": true
+          },
+          {
+            "name": "data_retention",
+            "type": "json",
+            "nullable": true
+          },
+          {
+            "name": "counting_window_seconds",
+            "type": "int",
+            "nullable": true
+          },
+          {
+            "name": "parent_id",
+            "type": "uuid",
+            "fk": {
+              "table": "dev_sites",
+              "column": "id"
+            },
+            "nullable": true
+          },
+          {
+            "name": "latitude",
+            "type": "float",
+            "nullable": true
+          },
+          {
+            "name": "longitude",
+            "type": "float",
+            "nullable": true
+          },
+          {
+            "name": "face_index_rebuilt_at",
+            "type": "timestamptz",
+            "nullable": true
+          },
+          {
+            "name": "created_at",
+            "type": "timestamptz",
+            "nullable": false
+          },
+          {
+            "name": "modified_at",
+            "type": "timestamptz",
+            "nullable": true
+          },
+          {
+            "name": "deleted_at",
+            "type": "timestamptz",
+            "nullable": true
+          }
+        ],
+        "relationships": [
+          {
+            "name": "parent",
+            "target": "dev_sites",
+            "uselist": false,
+            "back_populates": "children",
+            "remote_side": "id"
+          },
+          {
+            "name": "children",
+            "target": "dev_sites",
+            "back_populates": "parent"
+          },
+          {
+            "name": "cameras",
+            "target": "dev_cameras",
+            "back_populates": "site"
+          }
+        ]
+      },
+      {
+        "name": "dev_areas",
+        "columns": [
+          {
+            "name": "id",
+            "type": "uuid",
+            "pk": true
+          },
+          {
+            "name": "name",
+            "type": "varchar",
+            "length": 128,
+            "nullable": false
+          },
+          {
+            "name": "site_id",
+            "type": "uuid",
+            "fk": {
+              "table": "dev_sites",
+              "column": "id"
+            },
+            "nullable": true
+          },
+          {
+            "name": "created_at",
+            "type": "timestamptz",
+            "nullable": false
+          }
+        ],
+        "relationships": [
+          {
+            "name": "site",
+            "target": "dev_sites",
+            "uselist": false,
+            "back_populates": null
+          },
+          {
+            "name": "cameras",
+            "target": "dev_cameras",
+            "back_populates": "area"
+          }
+        ]
+      },
+      {
+        "name": "dev_cameras",
+        "columns": [
+          {
+            "name": "id",
+            "type": "uuid",
+            "pk": true
+          },
+          {
+            "name": "name",
+            "type": "varchar",
+            "length": 128,
+            "nullable": false
+          },
+          {
+            "name": "status",
+            "type": "varchar",
+            "length": 16,
+            "nullable": false
+          },
+          {
+            "name": "site_id",
+            "type": "uuid",
+            "fk": {
+              "table": "dev_sites",
+              "column": "id"
+            },
+            "nullable": true
+          },
+          {
+            "name": "area_id",
+            "type": "uuid",
+            "fk": {
+              "table": "dev_areas",
+              "column": "id"
+            },
+            "nullable": true
+          },
+          {
+            "name": "latitude",
+            "type": "float",
+            "nullable": true
+          },
+          {
+            "name": "longitude",
+            "type": "float",
+            "nullable": true
+          },
+          {
+            "name": "plugins",
+            "type": "jsonb",
+            "nullable": false
+          },
+          {
+            "name": "attrs",
+            "type": "json",
+            "nullable": true
+          },
+          {
+            "name": "tags",
+            "type": "array_text",
+            "nullable": true
+          },
+          {
+            "name": "last_error",
+            "type": "text",
+            "nullable": true
+          },
+          {
+            "name": "worker_instance_id",
+            "type": "varchar",
+            "length": 64,
+            "nullable": true
+          },
+          {
+            "name": "worker_assignment_generation",
+            "type": "int",
+            "nullable": false
+          },
+          {
+            "name": "is_active",
+            "type": "bool",
+            "nullable": false
+          },
+          {
+            "name": "installed_on",
+            "type": "date",
+            "nullable": true
+          },
+          {
+            "name": "boot_time",
+            "type": "time",
+            "nullable": true
+          },
+          {
+            "name": "last_seen",
+            "type": "timestamp",
+            "nullable": true
+          },
+          {
+            "name": "created_at",
+            "type": "timestamptz",
+            "nullable": false
+          },
+          {
+            "name": "modified_at",
+            "type": "timestamptz",
+            "nullable": true
+          },
+          {
+            "name": "deleted_at",
+            "type": "timestamptz",
+            "nullable": true
+          }
+        ],
+        "relationships": [
+          {
+            "name": "site",
+            "target": "dev_sites",
+            "uselist": false,
+            "back_populates": "cameras"
+          },
+          {
+            "name": "area",
+            "target": "dev_areas",
+            "uselist": false,
+            "back_populates": "cameras"
+          },
+          {
+            "name": "app_cameras",
+            "target": "dev_app_cameras",
+            "back_populates": "camera"
+          }
+        ]
+      },
+      {
+        "name": "dev_apps",
+        "columns": [
+          {
+            "name": "id",
+            "type": "uuid",
+            "pk": true
+          },
+          {
+            "name": "name",
+            "type": "varchar",
+            "length": 128,
+            "nullable": false
+          },
+          {
+            "name": "slug",
+            "type": "varchar",
+            "length": 64,
+            "unique": true,
+            "nullable": false
+          },
+          {
+            "name": "created_at",
+            "type": "timestamptz",
+            "nullable": false
+          }
+        ],
+        "relationships": [
+          {
+            "name": "app_cameras",
+            "target": "dev_app_cameras",
+            "back_populates": "app"
+          }
+        ]
+      },
+      {
+        "name": "dev_app_cameras",
+        "columns": [
+          {
+            "name": "id",
+            "type": "uuid",
+            "pk": true
+          },
+          {
+            "name": "app_id",
+            "type": "uuid",
+            "fk": {
+              "table": "dev_apps",
+              "column": "id"
+            },
+            "nullable": false
+          },
+          {
+            "name": "camera_id",
+            "type": "uuid",
+            "fk": {
+              "table": "dev_cameras",
+              "column": "id"
+            },
+            "nullable": false
+          },
+          {
+            "name": "created_at",
+            "type": "timestamptz",
+            "nullable": false
+          }
+        ],
+        "relationships": [
+          {
+            "name": "app",
+            "target": "dev_apps",
+            "uselist": false,
+            "back_populates": "app_cameras"
+          },
+          {
+            "name": "camera",
+            "target": "dev_cameras",
+            "uselist": false,
+            "back_populates": "app_cameras"
+          }
+        ]
+      }
+    ]
+  },
+  "seed": {
+    "dev_sites": [
+      {
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "Site Alpha",
+        "slug": "alpha",
+        "description": "main campus",
+        "status": "active",
+        "settings": {
+          "timezone": "Asia/Ho_Chi_Minh",
+          "retention_days": 30
+        },
+        "data_retention": null,
+        "counting_window_seconds": 300,
+        "parent_id": null,
+        "latitude": 10.7769,
+        "longitude": 106.7009,
+        "face_index_rebuilt_at": "2026-03-01T00:00:00+00:00",
+        "created_at": "2026-01-15T08:30:00+00:00",
+        "modified_at": "2026-06-20T14:45:12.500000+00:00",
+        "deleted_at": null
+      },
+      {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "Site Beta",
+        "slug": "beta",
+        "description": null,
+        "status": "active",
+        "settings": null,
+        "data_retention": {
+          "days": 7
+        },
+        "counting_window_seconds": null,
+        "parent_id": "11111111-1111-1111-1111-111111111111",
+        "latitude": null,
+        "longitude": null,
+        "face_index_rebuilt_at": null,
+        "created_at": "2026-01-15T08:30:00+00:00",
+        "modified_at": null,
+        "deleted_at": null
+      },
+      {
+        "id": "33333333-3333-3333-3333-333333333333",
+        "name": "Site Gamma",
+        "slug": "gamma",
+        "description": "decommissioned",
+        "status": "archived",
+        "settings": {},
+        "data_retention": null,
+        "counting_window_seconds": 60,
+        "parent_id": "11111111-1111-1111-1111-111111111111",
+        "latitude": -33.8688,
+        "longitude": 151.2093,
+        "face_index_rebuilt_at": null,
+        "created_at": "2026-02-10T09:15:30",
+        "modified_at": "2026-05-05T12:00:00+05:30",
+        "deleted_at": "2026-04-04T04:04:04+00:00"
+      }
+    ],
+    "dev_areas": [
+      {
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "name": "Gate 1",
+        "site_id": "11111111-1111-1111-1111-111111111111",
+        "created_at": "2026-01-15T08:30:00+00:00"
+      },
+      {
+        "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "name": "Warehouse",
+        "site_id": "22222222-2222-2222-2222-222222222222",
+        "created_at": "2026-01-15T08:30:00+00:00"
+      }
+    ],
+    "dev_cameras": [
+      {
+        "id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+        "name": "Cam A",
+        "status": "online",
+        "site_id": "11111111-1111-1111-1111-111111111111",
+        "area_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "latitude": 10.7769,
+        "longitude": 106.7009,
+        "plugins": [
+          {
+            "name": "motion",
+            "enabled": true
+          },
+          {
+            "name": "lpr",
+            "enabled": false
+          }
+        ],
+        "attrs": {
+          "zone": "entrance",
+          "sensitivity": 0.8
+        },
+        "tags": [
+          "entrance",
+          "outdoor"
+        ],
+        "last_error": null,
+        "worker_instance_id": null,
+        "worker_assignment_generation": 0,
+        "is_active": true,
+        "installed_on": "2025-11-02",
+        "boot_time": "06:15:00",
+        "last_seen": "2026-02-10T09:15:30",
+        "created_at": "2026-01-15T08:30:00+00:00",
+        "modified_at": "2026-06-20T14:45:12.500000+00:00",
+        "deleted_at": null
+      },
+      {
+        "id": "dddddddd-dddd-dddd-dddd-dddddddddddd",
+        "name": "Cam B",
+        "status": "offline",
+        "site_id": "11111111-1111-1111-1111-111111111111",
+        "area_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "latitude": null,
+        "longitude": null,
+        "plugins": [],
+        "attrs": null,
+        "tags": null,
+        "last_error": "timeout",
+        "worker_instance_id": "w-1",
+        "worker_assignment_generation": 3,
+        "is_active": false,
+        "installed_on": null,
+        "boot_time": null,
+        "last_seen": null,
+        "created_at": "2026-01-15T08:30:00+00:00",
+        "modified_at": null,
+        "deleted_at": null
+      },
+      {
+        "id": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+        "name": "Cam C",
+        "status": "processing",
+        "site_id": "22222222-2222-2222-2222-222222222222",
+        "area_id": null,
+        "latitude": -33.8688,
+        "longitude": 151.2093,
+        "plugins": [
+          {
+            "name": "face",
+            "threshold": 0.92
+          }
+        ],
+        "attrs": {
+          "zone": "floor-2"
+        },
+        "tags": [
+          "indoor"
+        ],
+        "last_error": null,
+        "worker_instance_id": null,
+        "worker_assignment_generation": 0,
+        "is_active": true,
+        "installed_on": "2026-01-20",
+        "boot_time": "23:59:59",
+        "last_seen": "2026-05-05T12:00:00+05:30",
+        "created_at": "2026-01-15T08:30:00+00:00",
+        "modified_at": "2026-06-20T14:45:12.500000+00:00",
+        "deleted_at": null
+      }
+    ],
+    "dev_apps": [
+      {
+        "id": "99999999-9999-9999-9999-999999999999",
+        "name": "Sentinel",
+        "slug": "sentinel",
+        "created_at": "2026-01-15T08:30:00+00:00"
+      },
+      {
+        "id": "88888888-8888-8888-8888-888888888888",
+        "name": "Guardian",
+        "slug": "guardian",
+        "created_at": "2026-01-15T08:30:00+00:00"
+      }
+    ],
+    "dev_app_cameras": [
+      {
+        "id": "77777777-7777-7777-7777-777777777777",
+        "app_id": "99999999-9999-9999-9999-999999999999",
+        "camera_id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+        "created_at": "2026-01-15T08:30:00+00:00"
+      },
+      {
+        "id": "66666666-6666-6666-6666-666666666666",
+        "app_id": "99999999-9999-9999-9999-999999999999",
+        "camera_id": "dddddddd-dddd-dddd-dddd-dddddddddddd",
+        "created_at": "2026-01-15T08:30:00+00:00"
+      }
+    ]
+  },
+  "ops": [
+    {
+      "op": "select",
+      "table": "dev_sites",
+      "columns": [
+        "id",
+        "name",
+        "parent_id"
+      ],
+      "eager": [
+        {
+          "relationship": "parent"
+        }
+      ],
+      "order_by": [
+        {
+          "column": "name",
+          "dir": "asc"
+        }
+      ]
+    }
+  ]
+}

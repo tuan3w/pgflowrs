@@ -1,0 +1,66 @@
+# cargo-deny policy for the three Cargo workspaces under engine/ (engine, fuzz, pyext).
+# Run from engine/:  cargo deny --manifest-path <dir>/Cargo.toml check
+# CI: .github/workflows/audit.yml. Rationale and exception handling: docs/SUPPLY-CHAIN.md.
+
+[graph]
+# The wheel ships a Linux x86-64 glibc cdylib; macOS/Windows-only crates in the lock
+# are dev-machine conveniences and are still policy-checked (no targets filter).
+all-features = false
+
+[advisories]
+version = 2
+# The three lock files share this policy, so each run reports `advisory-not-detected` (and
+# `license-not-encountered`) warnings for entries that belong to a sibling lock file; they are
+# expected and not errors.
+# Every RustSec advisory (vulnerability, unsound, notice) is an error, and so is a yanked crate.
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+# Open exceptions. Each carries a reachability analysis, an expiry and a dated review note;
+# an entry past its expiry is a defect to fix in the next release, not a standing waiver
+# (cargo-deny has no expiry mechanism: RELEASING.md "Patching" and the weekly audit enforce it).
+# Analysis and ownership: docs/SUPPLY-CHAIN.md section 5.2.
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+# Only licenses actually present in the three lock files (`cargo deny list`), permissive only.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "Unlicense",
+    "Zlib",
+    "Unicode-3.0",
+    "NCSA", # libfuzzer-sys (fuzz harness only, never in the wheel)
+]
+
+# The three workspace crates carry no `license` field (the repo LICENSE is MIT);
+# clarify them against that file instead of editing the manifests.
+[[licenses.clarify]]
+crate = "sqlahydrate"
+expression = "MIT"
+license-files = [{ path = "../LICENSE", hash = 0xc8023c48 }]
+
+[[licenses.clarify]]
+crate = "sqlahydrate-fuzz"
+expression = "MIT"
+license-files = [{ path = "../../LICENSE", hash = 0xc8023c48 }]
+
+[[licenses.clarify]]
+crate = "pgflowrs_native"
+expression = "MIT"
+license-files = [{ path = "../../LICENSE", hash = 0xc8023c48 }]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

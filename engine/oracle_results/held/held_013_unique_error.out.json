@@ -1,0 +1,6 @@
+{
+  "outputs": [
+    "[{\"id\":\"78787878-7878-7878-7878-787878787878\",\"name\":\"Dup\",\"kind\":\"sensor\",\"firmware\":null,\"online\":true,\"battery\":null,\"rssi\":null,\"config\":{},\"meta\":null,\"tags\":null,\"last_ping\":null,\"installed_on\":null,\"created_at\":\"2026-01-15T08:30:00Z\"}]"
+  ],
+  "error": null
+}

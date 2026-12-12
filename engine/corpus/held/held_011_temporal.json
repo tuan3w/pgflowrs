@@ -1,0 +1,141 @@
+{
+  "scenario_id": "held_011_temporal",
+  "schema": {
+    "tables": [
+      {
+        "name": "h01_devices",
+        "columns": [
+          {
+            "name": "id",
+            "type": "uuid",
+            "pk": true
+          },
+          {
+            "name": "name",
+            "type": "varchar",
+            "length": 64,
+            "nullable": false
+          },
+          {
+            "name": "kind",
+            "type": "varchar",
+            "length": 16,
+            "nullable": false
+          },
+          {
+            "name": "firmware",
+            "type": "varchar",
+            "length": 32,
+            "nullable": true
+          },
+          {
+            "name": "online",
+            "type": "bool",
+            "nullable": false
+          },
+          {
+            "name": "battery",
+            "type": "int",
+            "nullable": true
+          },
+          {
+            "name": "rssi",
+            "type": "float",
+            "nullable": true
+          },
+          {
+            "name": "config",
+            "type": "jsonb",
+            "nullable": false
+          },
+          {
+            "name": "meta",
+            "type": "json",
+            "nullable": true
+          },
+          {
+            "name": "tags",
+            "type": "array_text",
+            "nullable": true
+          },
+          {
+            "name": "last_ping",
+            "type": "timestamptz",
+            "nullable": true
+          },
+          {
+            "name": "installed_on",
+            "type": "date",
+            "nullable": true
+          },
+          {
+            "name": "created_at",
+            "type": "timestamptz",
+            "nullable": false
+          }
+        ],
+        "relationships": []
+      }
+    ]
+  },
+  "seed": {
+    "h01_devices": [
+      {
+        "id": "12121212-1212-1212-1212-121212121212",
+        "name": "Dev One",
+        "kind": "sensor",
+        "firmware": "1.0.0",
+        "online": true,
+        "battery": 87,
+        "rssi": -45.5,
+        "config": {
+          "interval": 5,
+          "batch": true
+        },
+        "meta": {
+          "loc": "A"
+        },
+        "tags": [
+          "sensor",
+          "roof"
+        ],
+        "last_ping": "2026-01-15T08:30:00+00:00",
+        "installed_on": "2026-02-01",
+        "created_at": "2026-01-15T08:30:00+00:00"
+      },
+      {
+        "id": "34343434-3434-3434-3434-343434343434",
+        "name": "Dev Two",
+        "kind": "camera",
+        "firmware": null,
+        "online": false,
+        "battery": null,
+        "rssi": null,
+        "config": {},
+        "meta": null,
+        "tags": null,
+        "last_ping": null,
+        "installed_on": null,
+        "created_at": "2026-01-15T08:30:00+00:00"
+      }
+    ]
+  },
+  "ops": [
+    {
+      "op": "select",
+      "table": "h01_devices",
+      "columns": [
+        "id",
+        "last_ping",
+        "installed_on",
+        "created_at"
+      ],
+      "order_by": [
+        {
+          "column": "name",
+          "dir": "asc"
+        }
+      ]
+    }
+  ]
+}

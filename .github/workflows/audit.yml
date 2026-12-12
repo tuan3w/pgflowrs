@@ -1,0 +1,134 @@
+name: Audit
+
+# Dependency advisories, licences, sources and workflow security. Weekly, because advisories
+# appear without any commit of ours; on every change to a lock file or a workflow, so a bad
+# dependency fails its own PR. Triage and exceptions: docs/SUPPLY-CHAIN.md.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  pull_request:
+    paths:
+      - "**/Cargo.lock"
+      - "**/Cargo.toml"
+      - "engine/deny.toml"
+      - "pgflowrs/uv.lock"
+      - "pgflowrs/pyproject.toml"
+      - "tools/ci/**"
+      - ".github/**"
+  push:
+    branches: [main]
+    paths:
+      - "**/Cargo.lock"
+      - "**/Cargo.toml"
+      - "engine/deny.toml"
+      - "pgflowrs/uv.lock"
+      - "pgflowrs/pyproject.toml"
+      - "tools/ci/**"
+      - ".github/**"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pre-built release binaries, downloaded over HTTPS and verified against the SHA-256 recorded
+  # here (taken from the upstream release page). Dependabot cannot bump these: see RELEASING.md,
+  # "Quarterly".
+  CARGO_DENY_VERSION: "0.22.3"
+  CARGO_DENY_SHA256: "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
+  ACTIONLINT_VERSION: "1.7.12"
+  ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+  ZIZMOR_VERSION: "1.33.1"
+  ZIZMOR_SHA256: "3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43"
+
+jobs:
+  cargo-deny:
+    name: cargo deny (${{ matrix.manifest }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        manifest: [engine, engine/fuzz, engine/pyext]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install cargo-deny (pinned release, checksum verified)
+        run: |
+          set -euo pipefail
+          archive="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/$archive"
+          echo "${CARGO_DENY_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" --strip-components=1 --wildcards '*/cargo-deny'
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: cargo deny check (advisories, licenses, bans, sources)
+        env:
+          MANIFEST: ${{ matrix.manifest }}
+        run: cargo-deny --locked --manifest-path "$MANIFEST/Cargo.toml" --config engine/deny.toml check
+
+  pip-audit:
+    name: pip-audit (pgflowrs/uv.lock)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: install uv and pip-audit (versions and hashes pinned in tools/ci)
+        run: >-
+          python -m pip install --only-binary=:all: --require-hashes --no-deps
+          -r tools/ci/uv.txt -r tools/ci/audit.txt
+      - name: the lock file matches pyproject.toml
+        working-directory: pgflowrs
+        run: uv lock --check
+      - name: export every locked requirement (all groups and extras)
+        working-directory: pgflowrs
+        run: uv export --frozen --no-emit-project --all-groups --all-extras --output-file "$RUNNER_TEMP/requirements.txt"
+      - name: pip-audit
+        run: pip-audit --requirement "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --progress-spinner off
+
+  workflows:
+    name: actionlint + zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install actionlint and zizmor (pinned releases, checksum verified)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          fetch() { # url sha256 archive
+            curl --proto '=https' --tlsv1.2 -fsSL -o "$RUNNER_TEMP/$3" "$1"
+            echo "$2  $RUNNER_TEMP/$3" | sha256sum -c -
+          }
+          fetch "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            "$ACTIONLINT_SHA256" actionlint.tar.gz
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/bin" actionlint
+          fetch "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz" \
+            "$ZIZMOR_SHA256" zizmor.tar.gz
+          tar -xzf "$RUNNER_TEMP/zizmor.tar.gz" -C "$RUNNER_TEMP/bin" zizmor
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: actionlint
+        run: actionlint -color
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --format plain .github/

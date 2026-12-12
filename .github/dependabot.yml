@@ -1,0 +1,78 @@
+# One grouped PR per ecosystem per week. `cooldown` holds back brand-new releases (the window
+# in which a hijacked or malicious release is usually caught); GitHub security updates ignore
+# the cooldown by design, so a fix for a published advisory is still opened immediately.
+# `semver-major-days` is not supported for github-actions (GitHub docs, "cooldown" table), so action
+# MAJOR bumps are only delayed by `default-days`: review them by hand (RELEASING.md, "Quarterly").
+# Policy and patch SLAs: RELEASING.md, docs/SUPPLY-CHAIN.md.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      github-actions:
+        patterns: ["*"]
+    ignore:
+      # Pinned to a master commit (the repo has no useful tags: `v1` is from 2022). Dependabot could
+      # propose moving it to that tag, i.e. a downgrade. Reviewed by hand each quarter.
+      - dependency-name: "dtolnay/rust-toolchain"
+
+  - package-ecosystem: cargo
+    directories:
+      - /engine
+      - /engine/fuzz
+      - /engine/pyext
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      cargo:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: /pgflowrs
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      python:
+        patterns: ["*"]
+
+  # tools/ci/*.txt: hash-locked build, audit and uv tooling used by the workflows. GitHub documents
+  # that Dependabot updates "any .txt file"; whether it also rewrites the --hash lines of a
+  # `uv pip compile` output is UNVERIFIED. If it does not, its PR fails the `pip install
+  # --require-hashes` step (fail closed): regenerate with the command in RELEASING.md and push to it.
+  - package-ecosystem: pip
+    directory: /tools/ci
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      ci-tools:
+        patterns: ["*"]

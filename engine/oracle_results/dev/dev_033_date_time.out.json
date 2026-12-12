@@ -1,0 +1,6 @@
+{
+  "outputs": [
+    "[{\"id\":\"cccccccc-cccc-cccc-cccc-cccccccccccc\",\"installed_on\":\"2025-11-02\",\"boot_time\":\"06:15:00\",\"last_seen\":\"2026-02-10T09:15:30\"},{\"id\":\"dddddddd-dddd-dddd-dddd-dddddddddddd\",\"installed_on\":null,\"boot_time\":null,\"last_seen\":null},{\"id\":\"eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee\",\"installed_on\":\"2026-01-20\",\"boot_time\":\"23:59:59\",\"last_seen\":\"2026-05-05T12:00:00\"}]"
+  ],
+  "error": null
+}
