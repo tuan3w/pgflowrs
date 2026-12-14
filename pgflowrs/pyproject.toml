@@ -44,7 +44,7 @@ Homepage = "https://github.com/tuan3w/pgflowrs"
 Repository = "https://github.com/tuan3w/pgflowrs"
 
 [build-system]
-requires = ["uv_build>=0.9,<0.10"]
+requires = ["uv_build>=0.9,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
